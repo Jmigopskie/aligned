@@ -717,6 +717,22 @@ function drawSources(box, library) {
       withKind ? el("small", { class: "flow-source-kind" }, guideKind(g)) : "");
   }
 
+  // Recommended (user, 2026-11-28): the library documents that match the
+  // topic and grade best, closest first, open at the top. A recommendation
+  // only: nothing is ticked for the student.
+  const recommended = library.filter((g) => g.recommended).sort((a, b) => a.recommended - b.recommended);
+  if (recommended.length) {
+    const folder = el("details", { class: "flow-folder flow-folder-recommended", open: true },
+      el("summary", {}, icon("check"), el("span", { class: "flow-folder-name" }, "Recommended for your topic"),
+        el("small", { class: "flow-folder-count" }, String(recommended.length))));
+    recommended.forEach((g, i) => {
+      const item = sourceItem(g, true);
+      if (i === 0) item.append(el("small", { class: "flow-best-match" }, "Best match"));
+      folder.append(item);
+    });
+    folders.append(folder);
+  }
+
   const byKind = new Map();
   library.forEach((g) => byKind.set(guideKind(g), [...(byKind.get(guideKind(g)) || []), g]));
   [...byKind.keys()].sort(folderOrder).forEach((kind) => {

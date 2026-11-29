@@ -147,7 +147,7 @@ def main():
                                      {}, "", [], "Find references")
         took = time.time() - start
         assert took < 1.1, f"search and reply ran one after the other ({took:.2f}s)"
-        assert answer["choices"] and answer["choices"][0]["label"] == "Online references", answer
+        assert answer["choices"] and answer["choices"][0]["label"] == "References", answer
         print(f"  references search beside the reply OK ({took:.2f}s)")
     finally:
         ai_service.PROVIDER, ai_service._web_search_post, grounding.page_text, ai_service._call = real

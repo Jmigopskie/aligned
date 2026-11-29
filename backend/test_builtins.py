@@ -307,6 +307,14 @@ def check_guides(app, admin, student):
         assert "[G7] TLE: ICT" in [g["title"] for g in band] and all("7-8" in g["grade_band"] for g in band)
         pref = c.get("/api/course-guides?prefer_grade_band=9-10").get_json()["course_guides"]
         assert "9-10" in pref[0]["grade_band"]
+        # With the setup's topic, every document is scored and the closest flagged (user, 2026-11-28).
+        fit = c.get("/api/course-guides?subject=ICT&topic=Computer%20Programming&grade=Grade%209").get_json()["course_guides"]
+        by = {g["title"]: g["fit"] for g in fit}
+        assert all("fit" in g for g in fit), fit[:1]
+        assert by["[G9/G10] TLE: ICT - Computer Programming"] > by["[G7] TLE: ICT"], by
+        ranked = sorted((g for g in fit if g.get("recommended")), key=lambda g: g["recommended"])
+        assert ranked and [g["fit"] for g in ranked] == sorted((g["fit"] for g in ranked), reverse=True), ranked
+        assert "fit" not in c.get("/api/course-guides?subject=ICT").get_json()["course_guides"][0]
         # The MATATAG curriculum guide spans Grades 4 to 10, so every JHS band
         # filter must still find it.
         for b in ("4-6", "7-8", "9-10"):

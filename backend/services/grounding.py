@@ -378,16 +378,46 @@ def snap_to_guide(values: dict, fields, guide_text: str) -> dict:
 # References
 # ---------------------------------------------------------------------------
 
-def guide_citation(title, source_url, text="", author="Department of Education") -> str:
-    """APA 7 reference for a published guide, or "" when it has no public link
-    (an uploaded file), since a reference here must be one that opens."""
-    if not source_url:
+_TESDA = re.compile(r"\bTESDA\b|Technical Education and Skills Development", re.I)
+
+
+def guide_citation(title, source_url, text="", author=None, kind="") -> str:
+    """APA 7 reference for a curriculum document the teacher selected. Every
+    selected guide or Budget of Work is cited (user, 2026-11-28), an upload
+    too: with no public link it is cited as an unpublished document, without
+    a URL. The author is TESDA for a TESDA document, otherwise DepEd."""
+    title = re.sub(r"\s+", " ", str(title or "")).strip().rstrip(".")
+    if not title:
         return ""
     flat = re.sub(r"\s+", " ", (text or "")[:5000])
+    author = author or ("Technical Education and Skills Development Authority"
+                        if _TESDA.search(f"{title} {flat[:2000]}") else "Department of Education")
     m = (re.search(r"Last updated [A-Z][a-z]+ \d{1,2}, ((?:19|20)\d\d)", flat)
-         or re.search(r"(?<!\d)((?:19|20)\d\d)(?!\d)", f"{source_url} {title}"))
+         or re.search(r"(?<!\d)((?:19|20)\d\d)(?!\d)", f"{source_url or ''} {title}"))
     year = m.group(1) if m else "n.d."
-    return f"{author}. ({year}). {title} [PDF]. {source_url}"
+    if source_url:
+        return f"{author}. ({year}). {title} [PDF]. {source_url}"
+    return f"{author}. ({year}). {title} [{kind or 'Unpublished document'}]."
+
+
+def topic_fit(text: str, title: str, topic: str, main_topic: str = "", grade: str = "") -> float:
+    """How closely a curriculum document matches the lesson (user, 2026-11-28:
+    recommend, and build on, the closest one): the topic named outright, how
+    many of its words the document covers and how often, the main topic's
+    words, and the grade it is for. Higher is closer; 0 for no match."""
+    low = (text or "").lower()
+    score = 0.0
+    if topic and len(topic) > 3 and topic.lower() in low:
+        score += 3
+    share, mentions = topic_coverage(text, topic_terms(topic))
+    score += 2 * share + min(mentions, 60) / 60
+    if main_topic:
+        score += topic_coverage(text, topic_terms(main_topic))[0]
+    want = re.search(r"\d{1,2}", str(grade or ""))
+    named = re.findall(r"\b(?:grade|g)\s*-?\s*(\d{1,2})\b", f"{title} {low[:1500]}", re.I)
+    if want and named:
+        score += 1 if want.group(0) in named else -1
+    return round(max(score, 0.0), 3)
 
 
 _URL = re.compile(r"https?://[^\s<>\"')\]]+")

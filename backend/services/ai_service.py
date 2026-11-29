@@ -345,11 +345,30 @@ def _guide_inputs(course_guide_text, context: dict):
         sources = [("", course_guide_text or "")] if (course_guide_text or "").strip() else []
     if not sources:
         return "", ""
-    share = GUIDE_BUDGET // len(sources)
+    # Several picked (user, 2026-11-28): the one closest to the topic and grade
+    # leads, with the bigger share, and the plan is built on it; the others
+    # only support it where they match.
+    # The student's own files (routes' "Supplementary source:") are never the base.
+    own = [s for s in sources if s[0].startswith("Supplementary source:")]
+    docs = [s for s in sources if s not in own]
+    ranked = len(docs) > 1
+    if ranked:
+        fit = lambda s: grounding.topic_fit(s[1], s[0], str(context.get("topic") or ""),  # noqa: E731
+                                            str(context.get("main_topic") or ""), str(context.get("grade_level") or ""))
+        docs = sorted(docs, key=fit, reverse=True)
+    sources = docs + own
+    rest = GUIDE_BUDGET // 2 // (len(sources) - 1) if ranked else GUIDE_BUDGET // len(sources)
     parts = []
-    for title, text in sources:
+    for i, (title, text) in enumerate(sources):
+        # A ranked document's note comes out of its own share, so the total stays in budget.
+        share = (GUIDE_BUDGET // 2 if i == 0 else rest) - 160 if ranked else rest
         excerpt, how = _guide_match(text, context, share)
-        parts.append((f"[From: {title}]\n" if title else "") + _MATCH_NOTES[how].format(
+        lead = ""
+        if ranked and i < len(docs):
+            lead = ("[The closest match to this lesson's topic of the documents picked: base the standards, "
+                    "competencies and lesson on this one.]\n" if i == 0 else
+                    "[A further document: use it only where it matches the topic and agrees with the first.]\n")
+        parts.append((f"[From: {title}]\n" if title else "") + lead + _MATCH_NOTES[how].format(
             topic=context.get("topic") or "the topic", main=context.get("main_topic") or "its main topic") + excerpt)
     return "\n\n".join(parts), "\n\n".join(text for _, text in sources)
 
@@ -825,6 +844,56 @@ def _assessment_directive(haystack: str, context: dict) -> str:
     if task:
         return f" Assess with {_TASK_HOW}, on the lesson's specific topic.{_NO_LIMITS}"
     return ""
+
+
+_RUBRIC_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$")
+
+
+def _rubric_rows(text: str) -> int:
+    """How many table rows (three or more ' | ' cells) the text has, as
+    rubric.js and the Word export count them."""
+    n = 0
+    for line in str(text or "").split("\n"):
+        s = re.sub(r"^\s*[•·▪-]\s+", "", line).strip().strip("|")
+        if not _RUBRIC_RULE.match(line) and len(s.split("|")) >= 3:
+            n += 1
+    return n
+
+
+def _wants_rubric_table(text: str, context: dict) -> bool:
+    """A performance task is in this assessment (chosen in setup, or picked by
+    the objectives), so its rubric must be a table: header and 2+ criteria."""
+    kind = str((context or {}).get("assessment_type") or "").lower()
+    # "Based on the objectives" names every kind, so there only the part itself says a task was chosen.
+    task = (re.search(r"performance task|rubric", str(text), re.I) if "objectives" in kind
+            else "performance task" in kind)
+    return bool(task) and bool(str(text or "").strip()) and _rubric_rows(text) < 3
+
+
+def _ensure_rubric_table(lesson, fields, values, context, guide_text="", citation="") -> dict:
+    """Performance-based (user, 2026-11-28): the rubric is always a table in
+    the plan. An assessment whose rubric came back as bullets or prose is
+    asked for once more, rubric as rows; kept only if the rows are there."""
+    changed = {}
+    for f in fields:
+        value = values.get(f.field_key)
+        if not isinstance(value, str) or not _sets_assessment(f, context) or not _wants_rubric_table(value, context):
+            continue
+        task = (f"This is the part \"{f.label}\" of the lesson plan as written:\n---\n{value}\n---\n"
+                f"Its performance task's rubric is not a table. Return strict JSON {{\"{f.field_key}\": \"...\"}}: "
+                "the same part with everything in it kept, except that the rubric is written as a table, one row "
+                "per line with its cells separated by ' | ': first the header row 'Criteria | Excellent (4) | "
+                "Good (3) | Fair (2) | Needs Improvement (1)', then one row for each of 3 to 5 criteria, then "
+                "'Total: N points'.")
+        try:
+            fixed = _trim(_call(_SYSTEM_INSTRUCTION, [lesson, task], "Rubric table"), [f], guide_text, citation, context)
+        except Exception as exc:  # noqa: BLE001 - the part stands as written
+            _log.warning("Rubric table retry failed: %s", exc)
+            continue
+        text = fixed.get(f.field_key)
+        if isinstance(text, str) and _rubric_rows(text) >= 3:
+            changed[f.field_key] = text
+    return changed
 
 
 def _chosen_assessment(context) -> str:
@@ -1589,6 +1658,7 @@ Fill ONLY the following fields and return strict JSON with field_key as keys:
                    course_guide_text, cite, context)
     values = _complete_batch(lesson, targets, values, "Building Proficiency", course_guide_text, cite, context)
     values = _fix_timing(lesson, targets, values, "Building Proficiency", course_guide_text, cite, context)
+    values.update(_ensure_rubric_table(lesson, targets, values, context, course_guide_text, cite))
     return {**values, **_with_web_references(values, targets, context, found, cite)}
 
 
@@ -1760,6 +1830,13 @@ Now fill ONLY the following fields. Return strict JSON with field_key as keys:
         all_values.update(fixed)
         yield {"type": "section_done", "section": "Coherence check",
                "index": len(chunks), "total": len(chunks), "values": fixed}
+
+    # A performance task's rubric goes in the plan as a table (user, 2026-11-28).
+    tabled = _ensure_rubric_table(lesson, fields, all_values, context, course_guide_text, cite)
+    if tabled:
+        all_values.update(tabled)
+        yield {"type": "section_done", "section": "Rubric table",
+               "index": len(chunks), "total": len(chunks), "values": tabled}
 
     # `missing` answers "did everything I was asked to write come back": the
     # requested field keys with no real content even after the retry. It says
@@ -1990,12 +2067,14 @@ def _with_web_references(values: dict, fields, context: dict, found=None, citati
     guide_lines = [l.strip() for l in str(citation or "").split("\n") if l.strip()]
     guide = set(guide_lines)
     changed = {}
-    for f in refs if found else []:
+    # The selected curriculum documents are cited even when the search finds nothing.
+    for f in refs if (found or guide_lines) else []:
         value = values.get(f.field_key)
         first = value[0] if isinstance(value, list) and value else value
-        # Not written yet (it is filled before the lesson proper): the guide's own citation.
-        lines = [l for l in str(first or "").split("\n") if l.strip() in guide] if first else guide_lines
-        merged = "\n".join(lines + [l for l in found if l not in lines])
+        # Every selected curriculum document leads; then the checked pages, or,
+        # when the search found none, the model's own lines that passed the link check.
+        rest = found or [l.strip() for l in str(first or "").split("\n") if l.strip() and l.strip() not in guide]
+        merged = "\n".join(guide_lines + [l for l in rest if l not in guide])
         # A weekly field cites its references once, on its first day.
         changed[f.field_key] = [merged] + list(value[1:]) if isinstance(value, list) and value else merged
     return changed
@@ -2132,7 +2211,7 @@ what the lesson proper written there teaches, in its terms, facts and examples; 
 contradicts another part. Where a part it depends on is still empty, say so in the reply.
 
 The teacher is writing the field "{field.label}" ({field.field_type}).
-{f"What belongs in it: {field.ai_hint}" if field.ai_hint else ""}{_field_directive(field)}{_grounding_directive(field, context)}{weekly_note}{chosen}
+{f"What this school's format wants in it (follow it closely; every direction, suggestion and answer keeps to it): {field.ai_hint.strip()}" if field.ai_hint else ""}{_field_directive(field)}{_grounding_directive(field, context)}{weekly_note}{chosen}
 {typed}
 
 {f"Conversation so far:{chr(10)}{turns}{chr(10)}" if turns else ""}Teacher: {message}
@@ -2175,6 +2254,16 @@ The teacher is writing the field "{field.label}" ({field.field_type}).
     if teaching:
         answer = {**answer, "choices": [{**c, "text": uncite(c["text"])} if c["type"] == "use" else c
                                         for c in answer["choices"]]}
+    if _sets_assessment(field, context):
+        # Alan's complete assessment shows its rubric as a table too.
+        choices = []
+        for c in answer["choices"]:
+            if c["type"] == "use" and _wants_rubric_table(c["text"], context):
+                fixed = _ensure_rubric_table(lesson, [field], {field.field_key: c["text"]}, context,
+                                             course_guide_text, course_guide_citation)
+                c = {**c, "text": fixed.get(field.field_key, c["text"])}
+            choices.append(c)
+        answer = {**answer, "choices": choices}
     if searching:
         # References Alan offers are real pages from a web search, not the model's guesses.
         try:
@@ -2182,9 +2271,13 @@ The teacher is writing the field "{field.label}" ({field.field_type}).
             found = searching.result(timeout=150)
         except Exception:  # noqa: BLE001 - the reply still stands without them
             found = []
+        # The selected curriculum documents always lead the list (user, 2026-11-28).
+        guide_lines = [l.strip() for l in str(course_guide_citation or "").split("\n") if l.strip()]
+        found = guide_lines + [l for l in found if l not in guide_lines]
         if found:
-            card = {"type": "use", "label": "Online references", "text": "\n".join(found),
-                    "why": "Real pages found for this topic, in APA 7; every link was checked and opens."}
+            card = {"type": "use", "label": "References", "text": "\n".join(found),
+                    "why": "Your selected curriculum documents first, then real pages found for this topic, "
+                           "in APA 7; every link was checked and opens."}
             answer = {**answer, "choices": [card] + [c for c in answer["choices"] if c["type"] != "use"][:_MAX_CHOICES - 1]}
     return answer
 
@@ -2264,7 +2357,11 @@ def check_coherence(context: dict, fields, values: dict) -> dict:
                        "assessment_type") if context.get(k))
     chosen = _chosen_assessment(context)
     teaching = [f.label for f in fields if grounding.is_lesson_proper_field(f)]
+    # The format admin's "What goes here" (user, 2026-11-28): a fix never
+    # undoes what the format asks a part to hold.
+    wants = "\n".join(f"- {f.label}: {f.ai_hint.strip()}" for f in fields if (getattr(f, "ai_hint", None) or "").strip())
     task = (f"Lesson:\n{about}\n\nObjective verb taxonomies:\n{taxonomy_text()}\n\n"
+            + (f"What this school's format wants in each part (every fix keeps to it):\n{wants}\n\n" if wants else "")
             + (f"In this school's format the lesson proper is the part \"{teaching[0]}\".\n" if teaching else "")
             + (f"{chosen} Never change the assessment's kind or its number of items; when an objective "
                "can't be checked by it, the fix goes on the objectives.\n" if chosen else "")

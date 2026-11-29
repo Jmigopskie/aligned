@@ -7636,6 +7636,11 @@ body:has(.flow:not([hidden])) .owl-guide { display: none; }
   color: var(--text-body);
 }
 .flow-folder-picked { font-size: var(--text-xs); font-weight: 700; color: var(--primary); }
+/* The documents that match the topic best, first and open (2026-11-28). */
+.flow-folder-recommended { border-color: var(--accent); background: var(--accent-tint); }
+.flow-folder-recommended > summary { color: var(--warning-text); }
+.flow-best-match { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--accent); color: #fff;
+  font-size: var(--text-xs); font-weight: 700; white-space: nowrap; }
 .flow-folder-picked:empty { display: none; }
 .flow-multi-item {
   display: flex;

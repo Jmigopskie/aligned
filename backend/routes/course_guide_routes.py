@@ -11,7 +11,7 @@ from models.course_guide import CourseGuide, GuideFolder, TYPE_LABELS, normalize
 from models.supplementary_source import SupplementarySource
 import uuid
 from routes.auth_routes import login_required, staff_required, current_user
-from services import text_extract
+from services import grounding, text_extract
 
 course_guide_bp = Blueprint("course_guides", __name__)
 
@@ -105,7 +105,23 @@ def search_course_guides():
     # Rows are light (no extracted text). The cap sits well above the ~52
     # built-ins, so a broad search never drops teachers' uploads off the end.
     guides = query.order_by(*order).limit(200).all()
-    return jsonify({"status": "ok", "course_guides": [g.to_dict() for g in guides]})
+    rows = [g.to_dict() for g in guides]
+    # Recommended for the lesson (user, 2026-11-28): with the setup's topic,
+    # each document is scored on how closely it matches the topic and grade,
+    # and the closest few (a real match only) are flagged, best first.
+    topic = (request.args.get("topic") or "").strip()[:200]
+    if topic:
+        main = (request.args.get("main_topic") or "").strip()[:200]
+        grade = (request.args.get("grade") or "").strip()[:40]
+        for row, g in zip(rows, guides):
+            row["fit"] = grounding.topic_fit(g.extracted_text or "", g.title, topic, main, grade)
+        best = sorted((r for r in rows if r["fit"] >= _RECOMMEND_AT), key=lambda r: r["fit"], reverse=True)
+        for rank, row in enumerate(best[:3]):
+            row["recommended"] = rank + 1
+    return jsonify({"status": "ok", "course_guides": rows})
+
+# A real match: most of the topic's words, mentioned more than in passing.
+_RECOMMEND_AT = 1.8
 
 _UNTYPED = "untyped"  # the folder for uploads that never got a type
 _BANNER_SIZE = (960, 540)

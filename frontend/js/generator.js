@@ -4413,7 +4413,10 @@ window.Generator = {
     return data.matches || [];
   },
   searchCourseGuides: async () => {
-    const data = await Api.searchCourseGuides({ subject: subjectInput.value.trim(), prefer_grade_band: gradeBandFor() });
+    // The topic and grade let the library flag the documents that match it best.
+    const c = baseGenerationPayload().context || {};
+    const data = await Api.searchCourseGuides({ subject: subjectInput.value.trim(), prefer_grade_band: gradeBandFor(),
+      topic: c.topic, main_topic: c.main_topic, grade: c.grade_level });
     return data.course_guides || [];
   },
   // Supplementary sources: private to the student, read by Alan.

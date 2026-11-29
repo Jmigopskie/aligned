@@ -64,7 +64,21 @@ assert cite == ("Department of Education. (2026). [G7] TLE: ICT, Three-Term Budg
                 "https://drive.google.com/file/d/1DFM7HaUXCJEgJGoc_rvk9H1M7cGnv17y/view"), cite
 assert "(2023)" in grounding.guide_citation("MATATAG EPP/TLE Curriculum Guide",
                                             "https://www.deped.gov.ph/wp-content/uploads/MATATAG-EPP_TLE-CG-2023-Grades-4-10-1.pdf")
-assert grounding.guide_citation("Uploaded guide", None) == ""
+# An upload has no link, but a selected document is always cited (user, 2026-11-28).
+assert grounding.guide_citation("Grade 8 ICT Budget of Work 2025", None, "", kind="Budget of Work") == \
+    "Department of Education. (2025). Grade 8 ICT Budget of Work 2025 [Budget of Work]."
+assert grounding.guide_citation("Computer Systems Servicing NC II CBC", None,
+                                "TESDA competency-based curriculum") == \
+    "Technical Education and Skills Development Authority. (n.d.). Computer Systems Servicing NC II CBC " \
+    "[Unpublished document]."
+# The closest curriculum document to the topic scores highest.
+cg = "Binary number system. Number systems: binary, decimal, octal. Grade 8 ICT. " * 5
+other = "Kitchen tools and utensils. Measuring tools. Grade 8 Cookery. " * 5
+assert grounding.topic_fit(cg, "G8 ICT", "Binary number system", "Number systems", "Grade 8") > \
+    grounding.topic_fit(other, "G8 Cookery", "Binary number system", "Number systems", "Grade 8")
+plain = "Binary number system. Number systems: binary, decimal, octal. " * 5
+assert grounding.topic_fit(plain, "G7 ICT", "Binary number system", grade="Grade 8") < \
+    grounding.topic_fit(plain, "G8 ICT", "Binary number system", grade="Grade 8")
 
 # Private, loopback and non-http addresses are never fetched.
 for bad in ("http://127.0.0.1:5000/api/me", "http://10.0.0.5/", "http://localhost/", "file:///etc/passwd",

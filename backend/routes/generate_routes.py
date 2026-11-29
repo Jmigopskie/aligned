@@ -7,7 +7,7 @@ import re
 from extensions import db
 from models.format import LessonPlanFormat
 from models.lesson_plan import LessonPlan, PlanRating
-from models.course_guide import CourseGuide
+from models.course_guide import CourseGuide, type_label
 from models.supplementary_source import SupplementarySource
 from models.section import Section, SectionMembership
 from routes.auth_routes import login_required, enrollment_required, current_user
@@ -136,9 +136,10 @@ def _resolve_sources(data, user):
     return [(f"Supplementary source: {s.filename}", s.extracted_text or "") for s in rows]
 
 def _guide_citation(guides):
-    """APA references for the chosen documents, one per line; an upload with
-    no public link has none, since only references that open are kept."""
-    lines = [grounding.guide_citation(g.title, g.source_url, g.extracted_text or "") for g in guides]
+    """APA references for the chosen documents, one per line: every selected
+    curriculum guide or Budget of Work, an upload too (cited without a link)."""
+    lines = [grounding.guide_citation(g.title, g.source_url, g.extracted_text or "", kind=type_label(g.doc_type))
+             for g in guides]
     return "\n".join(line for line in lines if line)
 
 def _include_keys(data, fmt):
