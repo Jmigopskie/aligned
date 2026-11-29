@@ -82,8 +82,19 @@ def main():
     pre = Field("pre_lesson", "Pre-Lesson")
     flow = Field("flow", "Flow")
     day = {"pre_lesson": "Routine and review (5 minutes)", "flow": "Discussion (30 minutes)\nPractice (20 minutes)"}
-    assert _timing_problems(day, [pre, flow], 60) == [], "55 minutes fits a 60-minute discussion"
+    # The length is the whole class and the plan must match it exactly (user, 2026-11-29).
+    assert _timing_problems(day, [pre, flow], 60) == [(0, 55, True)], "55 minutes of a 60-minute class is short"
     assert _timing_problems(day, [pre, flow], 45) == [(0, 55, True)], "55 minutes breaks a 45-minute one"
+    assert _timing_problems(day, [pre, flow], 55) == [], "exactly the class length"
+    # Any format: a 4A's lesson with no Pre-lesson part is checked too, and the
+    # time allotment and the assignment never count toward the class.
+    four = [Field("activity", "Activity"), Field("analysis", "Analysis"), Field("abstraction", "Abstraction"),
+            Field("application", "Application"), Field("time", "Time Allotment"), Field("assign", "Assignment")]
+    plan4 = {"activity": "Sorting game (10 minutes)", "analysis": "Questions (10 minutes)",
+             "abstraction": "Lesson (25 minutes)", "application": "Task (15 minutes)",
+             "time": "60 minutes", "assign": "Research for 30 minutes at home"}
+    assert _timing_problems(plan4, four, 60) == [], _timing_problems(plan4, four, 60)
+    assert _timing_problems(plan4, four, 45) == [(0, 60, True)]
     print("  session cap OK")
 
     # Setup no longer asks for a term and week: the topic picks the guide's row.

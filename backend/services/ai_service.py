@@ -104,11 +104,12 @@ _SYSTEM_INSTRUCTION = (
     "- A flow, procedure or lesson-proper field: one short line per part (its heading, its "
     "minutes, what happens), about 60 to 90 words for a session in total.\n"
     "- Always finish the sentence; never stop mid-thought.\n"
-    "- Time: each day is ONE class session lasting the discussion length given in the lesson "
-    f"details ({_SESSION_MINUTES} minutes when none is given), a hard cap. "
-    "Everything planned for a session (pre-lesson routine and review, motivation, discussion, "
-    "practice, assessment) must fit inside that length together, never "
-    "more; give the minutes for each part, including the pre-lesson, so it visibly adds up.\n"
+    "- Time: each day is ONE class session lasting exactly the class length given in the lesson "
+    f"details ({_SESSION_MINUTES} minutes when none is given). That length is the WHOLE class period, "
+    "not the discussion only: the pre-lesson routine and review, motivation, discussion, practice, "
+    "assessment and the giving of the assignment all happen inside it, and their minutes together add "
+    "up to exactly that length, never more and never less. Give the minutes for each part, including "
+    "the pre-lesson, so it visibly adds up.\n"
     "- Never restate the field's own label, never open with filler such as 'In this "
     "lesson' or 'The teacher will', and never explain your reasoning or comment on "
     "the plan. Write the content only: no preamble, no closing sentence, no "
@@ -704,7 +705,8 @@ def _grounding_directive(field, context: dict) -> str:
     minutes = context.get("duration_minutes")
     if minutes and any(w in haystack for w in _TIMING_WORDS):
         span = f"{minutes} minutes per session" if weekly else f"{minutes} minutes"
-        out += f" The whole discussion lasts {span}. Where the procedure gives times, they must add up to that."
+        out += (f" The whole class lasts {span} (the entire period, not the discussion only). Give each part "
+                f"its minutes; with the other timed parts they add up to exactly {span}.")
     out += _objectives_for_assessment(field, context)
     if grounding.is_lesson_proper_field(field):
         out += _LESSON_FLOW_DIRECTIVE if grounding.is_lesson_flow(field) else _LESSON_PROPER_DIRECTIVE
@@ -983,8 +985,30 @@ def _schema_block(fields, context=None):
     )
 
 
+# What each setup answer is, in words (user, 2026-11-29: the plan follows
+# every input the teacher gave, so each one is named plainly for the model).
+_CONTEXT_LABELS = {
+    "topic": "Specific topic", "main_topic": "Main topic", "subject": "Subject", "grade_level": "Grade level",
+    "section": "Section", "school": "School", "student_teacher": "Student teacher",
+    "teacher_name": "Cooperating / subject teacher", "level_type": "Level", "program": "Program", "year": "Year",
+    "assessment_type": "Assessment", "learning_modality": "Learning modality", "lesson_stage": "Kind of lesson",
+    "previous_topic": "Previous lesson's topic", "next_topic": "Next lesson's topic", "week": "Syllabus week",
+    "course_guide_title": "Selected curriculum documents",
+}
+
+
 def _context_block(context: dict):
-    return ", ".join(f"{k}: {v}" for k, v in context.items() if v and k != "sample_plan")
+    lines = []
+    for k, v in context.items():
+        if not v or k == "sample_plan":
+            continue
+        if k == "duration_minutes":
+            lines.append(f"- Class length: {_session_minutes(context)} minutes (the whole class period, not the "
+                         "discussion only)")
+        else:
+            lines.append(f"- {_CONTEXT_LABELS.get(k, k.replace('_', ' ').capitalize())}: {v}")
+    return ("(as the teacher entered them in setup; follow every one exactly as given)\n" + "\n".join(lines)
+            if lines else "")
 
 
 def _learners_directive(context: dict) -> str:
@@ -1001,8 +1025,10 @@ def _learners_directive(context: dict) -> str:
                 "the reading load, the tasks they can really do, and the difficulty of the questions and quiz.\n")
     minutes = _session_minutes(context)
     if context.get("duration_minutes"):
-        out += (f"\nThe session lasts {minutes} minutes: plan only what fits in it, with every timed part "
-                f"together adding up to {minutes} minutes, and activities and the assessment sized for that time.\n")
+        # The whole class, not the discussion (user, 2026-11-29).
+        out += (f"\nThe whole class lasts exactly {minutes} minutes, as the teacher set it: the entire period from "
+                f"the opening routine to the assignment, not the discussion only. Every timed part together adds "
+                f"up to exactly {minutes} minutes, and the activities and the assessment are sized for that time.\n")
     return out + _MODALITY_NOTES[learning_modality(context)] + lesson_stage_note(context)
 
 
@@ -1320,7 +1346,25 @@ def _trim(values, fields, guide_text="", citation="", context=None):
         kept = grounding.snap_to_guide(kept, exact, guide_text)
         out.update(grounding.keep_working_links(kept, exact, citation))
     out = _uncite_lesson(out, fields)
+    out = _given_time_allotment(out, fields, context)
     return _unnumber_objectives(grounding.keep_given_logistics(out, fields, context), fields)
+
+
+_TIME_ALLOTMENT = re.compile(r"time\s*allot|time\s*frame|\bduration\b|class length", re.I)
+
+
+def _given_time_allotment(values: dict, fields, context) -> dict:
+    """A time-allotment part says exactly the class length the teacher set
+    (user, 2026-11-29), never a length the model chose."""
+    minutes = (context or {}).get("duration_minutes")
+    if not minutes:
+        return values
+    text = f"{_session_minutes(context)} minutes"
+    out = dict(values)
+    for f in fields:
+        if f.field_key in out and _TIME_ALLOTMENT.search(f.label or ""):
+            out[f.field_key] = [text] * len(out[f.field_key]) if isinstance(out[f.field_key], list) else text
+    return out
 
 
 # "(Department of Education, n.d.)", "(Cruz & Reyes, 2024)", "(W3Schools, 2023b)":
@@ -1489,14 +1533,33 @@ _PRE_LESSON = re.compile(r"pre-?lesson", re.I)
 _MINUTES = re.compile(r"(\d{1,2})\s*(?:-|–|to)?\s*(?:\d{1,2}\s*)?min(?:ute)?s?\b", re.I)
 
 
+# Parts that aren't time spent in the class period: their minutes never count
+# (a time-allotment field states the total; homework happens after class).
+_UNTIMED_PARTS = re.compile(
+    r"time\s*allot|time\s*frame|duration|assignment|agreement|homework|extended learning|additional activit|"
+    r"reference|reflection|remark|objective|standard|competenc|subject matter|\bcontent\b|material|resource|"
+    r"\bvalue|\bgrade\b|quarter|\bweek\b", re.I)
+
+
+def _session_parts(fields):
+    """Every part that happens during the class: the pre-lesson, flow or
+    procedure, and any part of a 4A's or 5E's lesson that gives its minutes."""
+    return [f for f in fields if not _UNTIMED_PARTS.search(f.label or "")
+            and not grounding.is_logistics_field(f)]
+
+
 def _timing_problems(values: dict, fields, cap: int = _SESSION_MINUTES) -> list:
-    """(day index, total minutes, pre-lesson timed?) for every session that runs
-    past _SESSION_MINUTES or whose pre-lesson gives no minutes (so its time is
-    unaccounted for). The model was told the cap and still timed the flow
-    alone to 45 with the routine on top, so the plan is checked, not trusted."""
-    timed = [f for f in fields if _TIMED_PARTS.search(field_roles.part_text(f))]
-    if not timed or not any(_PRE_LESSON.search(field_roles.part_text(f)) for f in timed):
-        return []
+    """(day index, total minutes, pre-lesson timed?) for every session whose
+    timed parts don't add up to exactly the class length (user, 2026-11-29:
+    the length is the whole class, and the plan must match it), or whose
+    pre-lesson gives no minutes. The model was told and still timed the flow
+    alone to the length with the routine on top, so the plan is checked, not
+    trusted. Any format: a DLP's procedure or a 4A's lesson counts the same."""
+    timed = _session_parts(fields)
+    if not any(_TIMED_PARTS.search(field_roles.part_text(f)) for f in timed) and not any(
+            _MINUTES.search(str(values.get(f.field_key) or "")) for f in timed):
+        return []  # a format with no timed parts at all
+    has_pre = any(_PRE_LESSON.search(field_roles.part_text(f)) for f in timed)
 
     def cells(f):
         v = values.get(f.field_key)
@@ -1513,22 +1576,34 @@ def _timing_problems(values: dict, fields, cap: int = _SESSION_MINUTES) -> list:
             total += mins
             if _PRE_LESSON.search(field_roles.part_text(f)) and mins:
                 pre_timed = True
-        if total > cap or not pre_timed:
-            problems.append((d, total, pre_timed))
+        # A plan that times nothing at all (the format keeps its time in a
+        # time-allotment part) is left alone; one that shows minutes must match.
+        if (total and total != cap) or (has_pre and not pre_timed):
+            problems.append((d, total, pre_timed or not has_pre))
     return problems
 
 
-def _fix_timing(lesson, fields, values, label, guide_text, citation, context):
-    """Re-time the sessions that break the cap: the pre-lesson and the flow are
-    asked for again with the exact totals, up to _BATCH_RETRIES times, and a
-    reply is kept only when it actually brings every day within the cap."""
+def _fix_timing(lesson, fields, values, label, guide_text, citation, context, editable=None):
+    """Re-time the sessions that don't add up to the class length: the timed
+    parts are asked for again with the exact totals, up to _BATCH_RETRIES
+    times, and a reply is kept only when it comes closer. `fields`/`values`
+    are the whole plan (parts kept as they are count too); only the keys in
+    `editable` are rewritten, when given."""
     cap = _session_minutes(context)
+    if editable is not None and any(
+            f.field_key not in editable and _TIMED_PARTS.search(field_roles.part_text(f))
+            and not ai_limits.is_answered(values.get(f.field_key)) for f in _session_parts(fields)):
+        return values  # a timed part still to be written by the student: its share can't be known yet
     for attempt in range(_BATCH_RETRIES):
         problems = _timing_problems(values, fields, cap)
         if not problems:
             return values
-        targets = [f for f in fields if _TIMED_PARTS.search(field_roles.part_text(f))
-                   and not re.search(r"formative", f.label or "", re.I)]
+        # The in-class parts that carry (or should carry) minutes; the setup's
+        # quiz or task keeps its items, only the others are re-timed around it.
+        targets = [f for f in _session_parts(fields)
+                   if (_TIMED_PARTS.search(field_roles.part_text(f)) or _MINUTES.search(str(values.get(f.field_key) or "")))
+                   and not re.search(r"formative", f.label or "", re.I) and not _sets_assessment(f, context)
+                   and (editable is None or f.field_key in editable)]
         if not targets:
             return values
         detail = "; ".join(
@@ -1539,12 +1614,13 @@ def _fix_timing(lesson, fields, values, label, guide_text, citation, context):
 Already written fields (keep them consistent):
 {json.dumps(values)}
 
-The session timing is wrong: {detail}. Every session must total AT MOST
-{cap} minutes INCLUDING the pre-lesson (about 5 minutes) and any
-timed assessment. Rewrite these fields for every day so each part shows its
-minutes and each day adds up to {cap} minutes or less; keep the
-same activities, shortened if needed, one part per line. Return strict JSON with
-field_key as keys:
+The session timing is wrong: {detail}. The class lasts exactly {cap} minutes
+(the whole period, as the teacher set it), so every session's timed parts,
+INCLUDING the pre-lesson (about 5 minutes) and any timed assessment, add up to
+EXACTLY {cap} minutes. Rewrite these fields for every day so each part shows
+its minutes and each day adds up to exactly {cap} minutes; keep the same
+activities, lengthened or shortened as needed, one part per line. Return strict
+JSON with field_key as keys:
 {_schema_block(targets, context)}
 """
         try:
@@ -1555,7 +1631,9 @@ field_key as keys:
             return values
         candidate = dict(values)
         candidate.update({k: v for k, v in fixed.items() if ai_limits.is_answered(v)})
-        if len(_timing_problems(candidate, fields, cap)) < len(problems) and not _incomplete(candidate, targets):
+        after = _timing_problems(candidate, fields, cap)
+        off = lambda ps: (len(ps), sum(abs(t - cap) for _, t, _ in ps))  # noqa: E731 - fewer days wrong, then closer
+        if off(after) < off(problems) and not _incomplete(candidate, targets):
             values = candidate
     return values
 
@@ -1657,7 +1735,11 @@ Fill ONLY the following fields and return strict JSON with field_key as keys:
     values = _trim(_call(_SYSTEM_INSTRUCTION, [lesson, task], "Building Proficiency"), targets,
                    course_guide_text, cite, context)
     values = _complete_batch(lesson, targets, values, "Building Proficiency", course_guide_text, cite, context)
-    values = _fix_timing(lesson, targets, values, "Building Proficiency", course_guide_text, cite, context)
+    # Timed against the whole plan: the parts kept as they are count toward the class length too.
+    whole = {**(written or {}), **values}
+    retimed = _fix_timing(lesson, fields, whole, "Building Proficiency", course_guide_text, cite, context,
+                          editable={f.field_key for f in targets})
+    values.update({f.field_key: retimed[f.field_key] for f in targets if f.field_key in retimed})
     values.update(_ensure_rubric_table(lesson, targets, values, context, course_guide_text, cite))
     return {**values, **_with_web_references(values, targets, context, found, cite)}
 
@@ -1814,10 +1896,13 @@ Now fill ONLY the following fields. Return strict JSON with field_key as keys:
     # The whole session, pre-lesson included, must fit the cap. Only checkable
     # once every timed part is written, so it runs after the batches.
     cap = _session_minutes(context)
-    if _timing_problems(all_values, fields, cap):
-        yield {"type": "filling_gaps", "count": len(_timing_problems(all_values, fields, cap))}
-        retimed = _fix_timing(lesson, fields, all_values, "Building Proficiency", course_guide_text, cite, context)
-        changed = {k: v for k, v in retimed.items() if all_values.get(k) != v}
+    # Counted over the whole plan, parts kept as they are included; only the parts written now change.
+    whole = {**(written or {}), **all_values}
+    if _timing_problems(whole, plan_fields, cap):
+        yield {"type": "filling_gaps", "count": len(_timing_problems(whole, plan_fields, cap))}
+        retimed = _fix_timing(lesson, plan_fields, whole, "Building Proficiency", course_guide_text, cite, context,
+                              editable={f.field_key for f in fields})
+        changed = {k: v for k, v in retimed.items() if k in {f.field_key for f in fields} and all_values.get(k) != v}
         if changed:
             all_values.update(changed)
             yield {"type": "section_done", "section": "Session timing",

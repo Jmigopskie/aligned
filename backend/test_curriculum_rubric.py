@@ -88,6 +88,35 @@ def main():
         ai_service._call = lambda system, parts, label: {"evaluation": prose}  # still prose: left as written
         assert ai_service._ensure_rubric_table("lesson", [EVAL], {"evaluation": prose}, task) == {}
         print("  the rubric is a table OK")
+
+        # --- 5. the class length is the whole class, exactly as entered ---
+        sixty = {**CTX, "duration_minutes": 60}
+        ta = Field("time_allotment", "Time Allotment")
+        assert ai_service._given_time_allotment({"time_allotment": "45 mins"}, [ta], sixty) == {"time_allotment": "60 minutes"}
+        assert ai_service._given_time_allotment({"time_allotment": "1 hour"}, [ta], CTX) == {"time_allotment": "1 hour"}
+        details = ai_service._lesson_block(sixty, "")
+        assert "Class length: 60 minutes (the whole class period, not the discussion only)" in details, details[:400]
+        assert "Specific topic: Binary number system" in details and "follow every one exactly as given" in details
+        assert "lasts exactly 60 minutes" in details
+        # A regenerate re-times only the parts it writes, counting the kept ones.
+        pre, flow = Field("pre_lesson", "Pre-Lesson"), Field("flow", "Flow")
+        asked = []
+
+        def retime(system, parts, label):
+            asked.append(parts[-1])
+            return {"flow": "Discussion (30 minutes)\nPractice (25 minutes)"}
+        ai_service._call = retime
+        got = ai_service._fix_timing("lesson", [pre, flow], {"pre_lesson": "Routine (5 minutes)",
+                                                            "flow": "Discussion (30 minutes)"},
+                                     "test", "", "", sixty, editable={"flow"})
+        assert got["flow"].endswith("(25 minutes)") and got["pre_lesson"] == "Routine (5 minutes)", got
+        assert "EXACTLY 60 minutes" in asked[0] and '"pre_lesson"' not in asked[0].split("field_key as keys:")[1]
+        # A timed part the student still has to write: no re-timing around a hole.
+        asked.clear()
+        ai_service._fix_timing("lesson", [pre, flow], {"flow": "Discussion (30 minutes)"}, "test", "", "", sixty,
+                               editable={"flow"})
+        assert not asked
+        print("  the class length is the whole class, exactly OK")
     finally:
         ai_service._call, ai_service.find_references, ai_service._guide_match = real
     print("curriculum and rubric OK")

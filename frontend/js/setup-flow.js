@@ -36,9 +36,9 @@ const COPY = {
     say: "Knowing the class helps me pitch the activities right.",
   },
   subject: {
-    q: "What subject, and how long is the discussion?",
-    help: "Most discussions run 45 minutes.",
-    say: "I'll make the times in your procedure add up to this.",
+    q: "What subject, and how long is the whole class?",
+    help: "The whole class period, from the opening routine to the assignment, not the discussion only.",
+    say: "I'll make the times in your plan add up to exactly this.",
   },
   topics: {
     q: "What's the lesson about?",
@@ -1111,7 +1111,7 @@ const DETAIL_ROWS = [
   ["people", "Cooperating / Subject Teacher", (a) => a.coop],
   ["class", "Class", classText],
   ["subject", "Subject", (a) => a.subject],
-  ["subject", "Discussion length", (a) => (a.durationMinutes ? `${a.durationMinutes} minutes` : "")],
+  ["subject", "Class length", (a) => (a.durationMinutes ? `${a.durationMinutes} minutes` : "")],
   ["topics", "Main topic", (a) => a.mainTopic],
   ["topics", "Specific topic", (a) => a.topic],
   ["topics", "Last topic", (a) => (a.firstLesson ? "This is the first lesson" : a.previousTopic)],
