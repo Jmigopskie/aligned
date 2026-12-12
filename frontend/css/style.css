@@ -316,6 +316,8 @@ button {
 .activity-pager .text-sm { margin-right: auto; }
 
 /* Admin User Activity: everyone, then one person day by day. */
+.filter-bar .activity-date { flex: 0 1 150px; }
+#download-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
 .activity-people .num { text-align: right; font-variant-numeric: tabular-nums; }
 .activity-person-row { cursor: pointer; }
 .activity-person-row:hover td { background: var(--bg); }

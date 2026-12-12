@@ -6,6 +6,7 @@ Run it directly: `python test_activity_log.py`.
 """
 import os
 import sys
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ["DATABASE_URL"] = "sqlite://"
@@ -108,6 +109,40 @@ def main():
         found = client.get("/api/admin/activity?q=failed").get_json()["entries"]
         assert [e["action"] for e in found] == ["Failed login"], found
         print("  admin-only list, filters, newest first OK")
+
+        # The filtered list and its CSV: one activity on one Philippine day,
+        # with only the name, activity, date and time.
+        pena = User(full_name="Ana Peña", email="ana@example.test", role="student")
+        formula = User(full_name="=1+1", email="f@example.test", role="student")
+        for u in (pena, formula):
+            u.set_password("password123")
+        db.session.add_all([pena, formula])
+        db.session.commit()
+        for who, action, at in ((pena, "Logged in", datetime(2026, 3, 1, 15, 59)),    # Mar 1, 11:59 PM there
+                                (pena, "Logged in", datetime(2026, 3, 1, 16, 0)),     # Mar 2, 12:00 AM there
+                                (formula, "Logged in", datetime(2026, 3, 2, 15, 59)),  # Mar 2, 11:59 PM there
+                                (pena, "Logged out", datetime(2026, 3, 2, 3, 0)),
+                                (pena, "Logged in", datetime(2026, 3, 2, 16, 0))):    # Mar 3 there
+            db.session.add(ActivityLog(user_id=who.id, action=action, created_at=at))
+        db.session.commit()
+        one_day = "action=Logged%20in&from=2026-03-02&to=2026-03-02"
+        got = client.get(f"/api/admin/activity/list?{one_day}").get_json()
+        assert [(e["name"], e["action"], e["date"], e["time"]) for e in got["entries"]] == [
+            ("=1+1", "Logged in", "2026-03-02", "11:59:00 PM"), ("Ana Peña", "Logged in", "2026-03-02", "12:00:00 AM")], got
+        res = client.get(f"/api/admin/activity/export?{one_day}")
+        assert res.mimetype == "text/csv" and "aligned-logged-in-2026-03-02.csv" in res.headers["Content-Disposition"]
+        assert res.data.decode("utf-8") == ("\ufeffName,Activity,Date,Time\r\n'=1+1,Logged in,2026-03-02,11:59:00 PM\r\n"
+                                            "Ana Peña,Logged in,2026-03-02,12:00:00 AM\r\n"), res.data
+        only = client.get("/api/admin/activity/list?from=2026-03-01&to=2026-03-03&who=ana&role=student").get_json()
+        assert only["total"] == 4, only
+        failed = client.get("/api/admin/activity/list?action=Failed%20login").get_json()["entries"]
+        assert failed[0]["name"] == "Tess Teacher", "the account whose email was tried"
+        assert "Logged in" in client.get("/api/admin/activity/people").get_json()["actions"]
+        with client.session_transaction() as s:
+            s["user_id"] = tess.id
+        assert client.get("/api/admin/activity/export").status_code == 403
+        assert client.get("/api/admin/activity/list").status_code == 403
+        print("  one activity on one day, as a list and a CSV, admins only OK")
 
         # The IP is the one the proxy saw (the last X-Forwarded-For entry), not
         # one the client typed in; a failed login's non-email text isn't kept.

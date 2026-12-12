@@ -1,7 +1,10 @@
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, Response, request, jsonify
 
+import csv
+import io
 import os
 import re
+from datetime import datetime, timedelta
 
 from extensions import db, iso_utc
 from services import activity
@@ -78,6 +81,86 @@ def list_activity():
                     "page": page, "pages": max(1, -(-total // per_page))})
 
 
+# The study is in the Philippines, so days and times there are UTC+8, all year.
+_PH = timedelta(hours=8)
+
+
+def _day(value):
+    """A date filter (YYYY-MM-DD, a Philippine day) as the UTC moment it starts."""
+    try:
+        return datetime.strptime(value or "", "%Y-%m-%d") - _PH
+    except ValueError:
+        return None
+
+
+def _filtered_activity():
+    """The entries the admin filtered to, newest first: ?action= one activity,
+    ?from= and ?to= Philippine days (both included), ?role=, ?who= name or
+    email. The page's list and its download both use it, so they always match."""
+    query = (ActivityLog.query.outerjoin(User, ActivityLog.user_id == User.id)
+             .filter(ActivityLog.action.in_(activity.SHOWN_ACTIONS)))
+    action = request.args.get("action")
+    if action:
+        query = query.filter(ActivityLog.action == action)
+    start, end = _day(request.args.get("from")), _day(request.args.get("to"))
+    if start:
+        query = query.filter(ActivityLog.created_at >= start)
+    if end:
+        query = query.filter(ActivityLog.created_at < end + timedelta(days=1))
+    if request.args.get("role") in ALLOWED_ROLES:
+        query = query.filter(User.role == request.args["role"])
+    who = (request.args.get("who") or "").strip()[:100]
+    if who:
+        like = f"%{who}%"
+        query = query.filter(db.or_(User.full_name.ilike(like), User.email.ilike(like)))
+    return query.order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
+
+
+def _activity_rows(entries):
+    """[{name, action, date, time}]. A failed login has no user, only the email
+    that was tried: the account's name when there is one, else that email."""
+    tried = {e.detail for e in entries if e.user_id is None and e.detail}
+    names = {u.email.lower(): u.full_name for u in User.query.filter(User.email.in_(tried)).all()} if tried else {}
+    rows = []
+    for e in entries:
+        at = e.created_at + _PH
+        rows.append({"name": e.user.full_name if e.user else names.get((e.detail or "").lower()) or e.detail or "Unknown",
+                     "action": e.action, "date": at.strftime("%Y-%m-%d"), "time": at.strftime("%I:%M:%S %p")})
+    return rows
+
+
+@admin_bp.get("/admin/activity/list")
+@admin_required
+def activity_list():
+    """Everyone's entries as one filtered list (see _filtered_activity)."""
+    query = _filtered_activity()
+    per_page = 50
+    page = max(1, request.args.get("page", 1, type=int))
+    total = query.order_by(None).count()
+    return jsonify({"status": "ok", "entries": _activity_rows(query.offset((page - 1) * per_page).limit(per_page).all()),
+                    "total": total, "page": page, "pages": max(1, -(-total // per_page))})
+
+
+@admin_bp.get("/admin/activity/export")
+@admin_required
+def export_activity():
+    """The filtered list, every page of it, as a CSV file that opens in Excel:
+    only the name, the activity, and its date and time."""
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["Name", "Activity", "Date", "Time"])
+    for r in _activity_rows(_filtered_activity().all()):
+        # A name Excel would run as a formula is kept as plain text.
+        name = f"'{r['name']}" if r["name"][:1] in "=+-@\t\r" else r["name"]
+        writer.writerow([name, r["action"], r["date"], r["time"]])
+    parts = [request.args.get("action") or "all activity", *dict.fromkeys(
+        d for d in (request.args.get("from"), request.args.get("to")) if _day(d))]
+    filename = re.sub(r"[^a-z0-9]+", "-", " ".join(["aligned", *parts]).lower()).strip("-")
+    # The BOM is what makes Excel read names with ñ correctly.
+    return Response("\ufeff" + out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'})
+
+
 # Columns of the people list: how many of each kind of action.
 _SUMMARY_KINDS = ("sign-in", "create", "save", "submit", "review", "download")
 
@@ -120,7 +203,7 @@ def activity_people():
     rows = rows[(page - 1) * per_page: page * per_page]
     for r in rows:
         r["last_active"] = iso_utc(r["last_active"])
-    return jsonify({"status": "ok", "people": rows, "total": total, "page": page,
+    return jsonify({"status": "ok", "people": rows, "actions": activity.ACTION_CHOICES, "total": total, "page": page,
                     "pages": max(1, -(-total // per_page))})
 
 

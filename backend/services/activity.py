@@ -52,6 +52,11 @@ SAVED_PLAN = "Saved a lesson plan"
 # autosave edits, stay in the table but out of sight).
 SHOWN_ACTIONS = {label for label, _ in RELEVANT.values()} | {FAILED_LOGIN, SAVED_PLAN}
 KIND_OF = {**{label: kind for label, kind in RELEVANT.values()}, FAILED_LOGIN: "sign-in", SAVED_PLAN: "save"}
+# The admin's activity dropdown: what the study counts first, then the rest.
+_FIRST = ("Logged in", "Logged out", "Created a lesson plan", SAVED_PLAN, "Had Alan write a lesson plan",
+          "Submitted a lesson plan", "Downloaded a lesson plan (Word)")
+ACTION_CHOICES = [*_FIRST, *sorted(SHOWN_ACTIONS - set(_FIRST))]
+
 
 _DETAIL_KEYS = (("plan_id", "Lesson plan"), ("section_id", "Section"), ("format_id", "Format"),
                 ("user_id", "User"), ("guide_id", "Guide"), ("announcement_id", "Announcement"))
