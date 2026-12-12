@@ -129,10 +129,33 @@ def _migrate_lesson_plan_columns():
         "revision": "INTEGER NOT NULL DEFAULT 0",
         # The paid build a student's plan was started with; see models/points.py.
         "build_id": "INTEGER",
+        # When the author pressed Save; see LessonPlan.user_saved_at.
+        "user_saved_at": "DATETIME",
     }
 
     for col_name, col_type in new_columns.items():
         _add_column("lesson_plans", col_name, col_type)
+
+    # Plans from before Save was recorded: a downloaded one was finished work,
+    # so it counts as saved. The rest can't be told from autosaves and turn
+    # saved the next time their author saves. Only NULLs from before then are
+    # touched, so this is safe to rerun.
+    from sqlalchemy import text
+    db.session.execute(text("UPDATE lesson_plans SET user_saved_at = updated_at "
+                            "WHERE user_saved_at IS NULL AND docx_path IS NOT NULL AND updated_at < :cut"),
+                       {"cut": datetime(2026, 12, 12)})
+    db.session.commit()
+
+
+def _relabel_first_autosaves():
+    """Until 2026-12-12 the activity log wrote "Saved a lesson plan" when a
+    plan's row was first made (the first autosave), which is its creation.
+    Those entries carry the plan's title after its number and real saves
+    don't, so they can be named for what they were. Safe to rerun."""
+    from sqlalchemy import text
+    db.session.execute(text("UPDATE activity_logs SET action = 'Created a lesson plan' "
+                            "WHERE action = 'Saved a lesson plan' AND detail LIKE 'Lesson plan #%: %'"))
+    db.session.commit()
 
 
 def _migrate_user_columns():
@@ -492,6 +515,7 @@ def create_app():
         _migrate_announcement_columns()
         _migrate_section_columns()
         _migrate_build_columns()
+        _relabel_first_autosaves()
         # Before seeding, which writes the full built-in guide texts.
         _widen_course_guide_text()
         _widen_course_guide_doc_type()

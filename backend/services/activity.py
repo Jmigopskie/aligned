@@ -20,7 +20,9 @@ RELEVANT = {
     "login": ("Logged in", "sign-in"), "logout": ("Logged out", "account"),
     "signup": ("Signed up", "account"), "reset_password": ("Reset their password", "account"),
     "change_password": ("Changed their password", "account"), "update_me": ("Updated their profile", "account"),
-    "save_lesson_plan": ("Saved a lesson plan", "plan"),
+    # The first autosave makes the plan's row, so this is its creation; pressing
+    # Save is SAVED_PLAN below, on either route.
+    "save_lesson_plan": ("Created a lesson plan", "create"),
     "generate_full": ("Had Alan write a lesson plan", "plan"),
     "generate_full_stream": ("Had Alan write a lesson plan", "plan"),
     "export_lesson_plan": ("Downloaded a lesson plan (Word)", "download"),
@@ -45,10 +47,11 @@ RELEVANT = {
     "set_format_availability": ("Turned a built-in format on or off", "admin"),
 }
 FAILED_LOGIN = "Failed login"
+SAVED_PLAN = "Saved a lesson plan"
 # Every action the admin's page shows (older rows with other wordings, like
 # autosave edits, stay in the table but out of sight).
-SHOWN_ACTIONS = {label for label, _ in RELEVANT.values()} | {FAILED_LOGIN}
-KIND_OF = {**{label: kind for label, kind in RELEVANT.values()}, FAILED_LOGIN: "sign-in"}
+SHOWN_ACTIONS = {label for label, _ in RELEVANT.values()} | {FAILED_LOGIN, SAVED_PLAN}
+KIND_OF = {**{label: kind for label, kind in RELEVANT.values()}, FAILED_LOGIN: "sign-in", SAVED_PLAN: "save"}
 
 _DETAIL_KEYS = (("plan_id", "Lesson plan"), ("section_id", "Section"), ("format_id", "Format"),
                 ("user_id", "User"), ("guide_id", "Guide"), ("announcement_id", "Announcement"))
@@ -96,13 +99,24 @@ def log_response(response):
     if not request.path.startswith("/api/"):
         return response
     failed_login = name == "login" and response.status_code == 401
-    if not failed_login and (name not in RELEVANT or response.status_code >= 400):
+    pressed_save = (name in ("save_lesson_plan", "update_lesson_plan") and response.status_code < 400
+                    and (request.get_json(silent=True) or {}).get("user_saved") is True)
+    if not failed_login and not pressed_save and (name not in RELEVANT or response.status_code >= 400):
         return response
     user_id = None if failed_login else (session.get("user_id") or getattr(g, "activity_user", None))
-    action = FAILED_LOGIN if failed_login else RELEVANT[name][0]
     try:
         from models.activity_log import ActivityLog
-        db.session.add(ActivityLog(user_id=user_id, action=action, detail=_detail(name, response), ip=_ip()))
+        entries = []
+        if failed_login or name in RELEVANT:
+            entries.append((FAILED_LOGIN if failed_login else RELEVANT[name][0], _detail(name, response)))
+        if pressed_save:
+            # The number only, never ": title": app._relabel_first_autosaves
+            # tells old creation entries apart by it.
+            plan = (response.get_json(silent=True) or {}).get("lesson_plan") or {}
+            entries.append((SAVED_PLAN, f"Lesson plan #{plan.get('id')}"))
+        for action, detail in entries:
+            db.session.add(ActivityLog(user_id=user_id, action=action, detail=detail, ip=_ip()))
+            db.session.flush()  # keeps "created" before "saved"
         db.session.commit()
     except Exception:  # noqa: BLE001 - the log must never break what the user did
         db.session.rollback()

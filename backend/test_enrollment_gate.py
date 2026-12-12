@@ -1,7 +1,6 @@
-"""Self-check: a student creates lesson plans only once enrolled in a section
-(an active one). Not enrolled, the plan can't be created and nothing is
-generated for it; teachers are not affected, and a student can still open
-and edit plans they already have.
+"""Self-check: a student makes lesson plans without being in a class (user,
+2026-12-12): creating, generating and Alan's chat all work, in no section or
+only an archived one. Handing a plan in still needs the class.
 
 Run it directly: `python test_enrollment_gate.py`.
 """
@@ -18,9 +17,11 @@ from models.lesson_plan import LessonPlan
 from models.points import Build
 from models.section import Section, SectionMembership
 from models.user import User
+from services import ai_service
 
 
 def main():
+    ai_service.owl_chat = lambda *a, **k: {"reply": "Hi.", "choices": []}
     app = create_app()
     app.config.update(TESTING=True)
     with app.app_context():
@@ -63,15 +64,18 @@ def main():
         def chat():
             return client.post("/api/generate/chat", json={"run_key": "run-1", "format_id": fid, "field_key": "topic", "message": "Help"})
 
-        # --- Not enrolled (or only in an archived section): refused, with a reason ---
+        # --- Not enrolled (or only in an archived section): allowed all the same ---
         for student in (alone, archived):
             login(student)
             me = client.get("/api/me").get_json()["user"]
             assert me["enrolled"] is False, me
             for call in (create, generate, chat):
                 res = call()
-                assert res.status_code == 403 and res.get_json().get("code") == "not_enrolled", (student.full_name, call.__name__, res.get_json())
-        print("  not enrolled: refused OK")
+                assert res.status_code in (200, 201), (student.full_name, call.__name__, res.get_json())
+            mine = client.get("/api/lesson-plans").get_json()["lesson_plans"][0]["id"]
+            res = client.post(f"/api/lesson-plans/{mine}/submit", json={"section_id": active.id})
+            assert res.status_code == 403, "submitting still needs the class"
+        print("  not enrolled: creates, generates and chats; can't submit OK")
 
         # --- Their existing plans still open and save ---
         login(alone)

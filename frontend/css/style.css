@@ -336,7 +336,7 @@ button {
 .activity-what strong { font-weight: 600; }
 .activity-ip { font-size: 11.5px; color: var(--text-body); opacity: 0.75; }
 .kind-sign-in .activity-dot { background: #4A7FC1; }
-.kind-plan .activity-dot { background: var(--primary); }
+.kind-plan .activity-dot, .kind-create .activity-dot, .kind-save .activity-dot { background: var(--primary); }
 .kind-submit .activity-dot { background: #C98A1B; }
 .kind-review .activity-dot { background: #8A5CC2; }
 .kind-download .activity-dot { background: #2E8B6F; }
@@ -2615,6 +2615,81 @@ body.auth-page {
   flex-shrink: 0;
 }
 
+/* A student's dashboard has one main action. It takes the accent no other
+   control on the page uses and is the largest thing in the banner; the other
+   actions turn into outlines on the picture. */
+.hero-create {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 18px 22px;
+  border-radius: 16px;
+  background: #E0A526;
+  color: var(--text-heading);
+  text-decoration: none;
+  box-shadow: 0 14px 30px -8px rgba(0, 0, 0, 0.55);
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.hero-create[hidden] { display: none; }
+
+.hero-create:hover {
+  background: #F2C46D;
+  color: var(--text-heading);
+  transform: translateY(-2px);
+}
+
+.hero-create:focus-visible {
+  outline: 3px solid #FFFFFF;
+  outline-offset: 3px;
+}
+
+.hero-create-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--primary);
+  color: #FFFFFF;
+}
+
+.hero-create-icon svg { width: 28px; height: 28px; }
+.hero-create-text { flex: 1; min-width: 0; font-size: var(--text-base); line-height: 1.4; }
+.hero-create-text strong { display: block; font-family: var(--font-display); font-size: 26px; line-height: 1.2; }
+.hero-create-go { flex: none; display: grid; transition: transform 0.2s ease; }
+.hero-create-go svg { width: 26px; height: 26px; }
+.hero-create:hover .hero-create-go { transform: translateX(4px); }
+
+.hero-banner.is-student .hero-text { display: flex; flex-direction: column; align-items: flex-start; width: 100%; }
+.hero-banner.is-student .hero-text h1 { margin-bottom: 18px; }
+.hero-banner.is-student .points-chip { order: 1; margin: 16px 0 0; }
+
+.hero-banner.is-student .hero-actions .btn {
+  padding: 10px 16px;
+  font-size: var(--text-base);
+  background: rgba(8, 18, 22, 0.55);
+  border-color: rgba(255, 255, 255, 0.55);
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
+.hero-banner.is-student .hero-actions .btn:hover { background: rgba(8, 18, 22, 0.85); border-color: #FFFFFF; }
+
+@media (max-width: 640px) {
+  .hero-create { gap: 12px; padding: 14px 16px; }
+  .hero-create-icon { width: 44px; height: 44px; }
+  .hero-create-text strong { font-size: 21px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-create, .hero-create-go { transition: none; }
+  .hero-create:hover, .hero-create:hover .hero-create-go { transform: none; }
+}
+
 /* A single ledger band, not a grid of repeated cards — the numbers carry
    the information, so there's nothing for an icon-in-a-tinted-square to add
    except visual noise. Segments read left to right like line items in a
@@ -3847,6 +3922,11 @@ body.auth-page {
 .status-pill.draft {
   background: var(--bg);
   color: var(--text-body);
+}
+
+.status-pill.saved {
+  background: var(--primary-tint);
+  color: var(--primary);
 }
 
 .status-pill.submitted {
@@ -7857,22 +7937,6 @@ body:has(.flow:not([hidden])) .owl-guide { display: none; }
 /* The field Next's message is about (setup-flow.js showProblem). */
 .flow-field [aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent); }
 
-/* A student not in a class yet: Alan points them to My Classes. */
-.enroll-gate {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  min-height: calc(100dvh - var(--topbar-h) - 40px);
-  padding: 32px 16px;
-  text-align: center;
-}
-.enroll-gate img { width: 160px; height: auto; }
-.enroll-gate h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 3vw, 40px); color: var(--text-heading); }
-.enroll-gate p { max-width: 46ch; margin: 0; font-size: 18px; line-height: 1.5; color: var(--text-body); }
-.enroll-gate .btn { margin-top: 6px; }
 
 .flow-stage {
   position: relative;

@@ -57,8 +57,8 @@ class User(db.Model):
         return None
 
     def is_enrolled(self):
-        """A student in at least one active section. Only students need one:
-        they make lesson plans for a class, so they join it first."""
+        """A student in at least one active section. Not needed to make lesson
+        plans (user, 2026-12-12); only to submit them and to be given points."""
         return any(m.section and m.section.is_active for m in self.section_memberships)
 
     def to_dict(self):

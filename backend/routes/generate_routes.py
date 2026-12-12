@@ -10,7 +10,7 @@ from models.lesson_plan import LessonPlan, PlanRating
 from models.course_guide import CourseGuide, type_label
 from models.supplementary_source import SupplementarySource
 from models.section import Section, SectionMembership
-from routes.auth_routes import login_required, enrollment_required, current_user
+from routes.auth_routes import login_required, current_user
 from routes import points_routes
 from services import ai_limits, ai_service, docx_service, field_roles, grounding, text_sense
 from services.notify import notify
@@ -170,7 +170,6 @@ def _generatable_keys(include_keys, fmt):
 
 @generate_bp.post("/generate/full")
 @login_required
-@enrollment_required
 def generate_full():
     data = request.get_json(silent=True) or {}
     nonsense = _nonsense_topic(data)
@@ -231,7 +230,6 @@ def _settle_write(user, data, charge, values, include_keys, fields):
 
 @generate_bp.post("/generate/full-stream")
 @login_required
-@enrollment_required
 def generate_full_stream():
     data = request.get_json(silent=True) or {}
     nonsense = _nonsense_topic(data)
@@ -294,7 +292,6 @@ _CHAT_TEXT_LIMIT = 600
 
 @generate_bp.post("/generate/chat")
 @login_required
-@enrollment_required
 def owl_chat():
     """Guided mode: one turn of the teacher's chat with the owl about the
     field they're currently writing. The owl answers briefly and offers
@@ -388,7 +385,6 @@ def tidy_plan():
 
 @generate_bp.post("/lesson-plans/coherence")
 @login_required
-@enrollment_required
 def check_coherence():
     """Whether the plan on the page hangs together (objectives, lesson proper,
     assessment), with a fix per mismatch: the exact text the part needs (an
@@ -518,13 +514,15 @@ def update_lesson_plan(plan_id):
         plan.set_setup_context(data.get("setup_context") or {})
     if "doc_edits" in data:
         plan.set_doc_edits(data.get("doc_edits") or [])
+    # Only the Save button sends this; an autosave leaves it as it was.
+    if data.get("user_saved") is True:
+        plan.user_saved_at = datetime.utcnow()
 
     db.session.commit()
     return jsonify({"status": "ok", "lesson_plan": plan.to_dict()})
 
 @generate_bp.post("/lesson-plans")
 @login_required
-@enrollment_required
 def save_lesson_plan():
     user = current_user()
     data = request.get_json(silent=True) or {}
@@ -550,6 +548,8 @@ def save_lesson_plan():
     plan.set_mode_values(data.get("mode_values") or {})
     plan.set_setup_context(data.get("setup_context") or {})
     plan.set_doc_edits(data.get("doc_edits") or [])
+    if data.get("user_saved") is True:
+        plan.user_saved_at = datetime.utcnow()
 
     db.session.add(plan)
     db.session.commit()

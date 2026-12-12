@@ -12,6 +12,8 @@ document.querySelectorAll(".hero-actions .btn[data-icon]").forEach((btn) => {
 });
 
 
+document.querySelectorAll("[data-hero-icon]").forEach((el) => { el.innerHTML = Icons[el.dataset.heroIcon] || ""; });
+
 function greetingForNow(firstName) {
   const hour = new Date().getHours();
   const time = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -131,15 +133,18 @@ async function init() {
     el.hidden = el.dataset.role !== user.role;
   });
 
+  document.getElementById("hero-banner").classList.toggle("is-student", user.role === "student");
+
   const firstName = (user.full_name || "").split(" ")[0] || "there";
   document.getElementById("hero-greeting").textContent = greetingForNow(firstName);
 
-  // A student's points: each lesson plan they start uses 30.
+  // A student's points: a plan Alan writes uses 30; Guided is free.
   if (user.role === "student") {
     const n = Number(user.points) || 0;
     const chip = document.getElementById("hero-points");
     chip.innerHTML = `<span aria-hidden="true">${Icons.coins}</span><strong>${n}</strong> point${n === 1 ? "" : "s"}`
-      + `<span class="points-chip-note">Each lesson plan you start uses ${POINTS_PER_PLAN} points. Ask your teacher for more.</span>`;
+      + `<span class="points-chip-note">${user.enrolled ? `Alan writes a plan for ${POINTS_PER_PLAN} points. Guided is free.`
+        : "Guided lesson plans are free. Join a class to get points from your teacher."}</span>`;
     chip.classList.toggle("is-short", n < POINTS_PER_PLAN);
   }
 

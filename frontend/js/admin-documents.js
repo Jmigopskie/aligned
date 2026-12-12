@@ -13,12 +13,6 @@ function fmtDate(iso) {
   return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
-function statusLabel(status) {
-  if (status === "submitted") return "Pending review";
-  if (status === "reviewed") return "Reviewed";
-  return "Draft";
-}
-
 function scoreTone(score) {
   if (score >= 90) return "score-great";
   if (score >= 75) return "score-good";
@@ -70,7 +64,7 @@ function renderPlans() {
         <td>${escapeHtml(p.title)}</td>
         <td>${escapeHtml(p.author_name || "\u2013")}</td>
         <td>${escapeHtml(p.section_name || "\u2013")}</td>
-        <td><span class="status-pill ${p.status}">${statusLabel(p.status)}</span></td>
+        <td><span class="status-pill ${planStatusKey(p)}">${planStatusLabel(p)}</span></td>
         <td>${p.score != null ? `<span class="score-pill ${scoreTone(p.score)}">${p.score}/100</span>` : "\u2013"}</td>
         <td>${fmtDate(p.updated_at)}</td>
         <td>

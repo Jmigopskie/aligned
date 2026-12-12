@@ -88,12 +88,6 @@ function fmtDate(iso) {
   return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
-function statusLabel(status) {
-  if (status === "submitted") return "Pending review";
-  if (status === "reviewed") return "Reviewed";
-  return "Draft";
-}
-
 function scoreTone(score) {
   if (score >= 90) return "score-great";
   if (score >= 75) return "score-good";
@@ -184,7 +178,7 @@ function renderPlans(plans) {
         <td>${escapeHtml(p.subject || "\u2013")}</td>
         <td>${escapeHtml(p.grade_level || "\u2013")}</td>
         ${!isMineTab ? `<td>${escapeHtml(p.author_name || "\u2013")}</td>` : ""}
-        ${showStatusScore ? `<td><span class="status-pill ${p.status}">${statusLabel(p.status)}</span></td>` : ""}
+        ${showStatusScore ? `<td><span class="status-pill ${planStatusKey(p)}">${planStatusLabel(p)}</span></td>` : ""}
         ${showStatusScore ? `<td>${p.score != null ? `<span class="score-pill ${scoreTone(p.score)}">${p.score}/100</span>` : "\u2013"}</td>` : ""}
         <td>${fmtDate(p.updated_at)}</td>
         <td>
@@ -528,7 +522,7 @@ function renderPlanPreviewModal(fmt, plan, templateData, docAvailable) {
     </div>
     ${
       plan.status && plan.status !== "draft"
-        ? `<div style="margin-bottom:14px; display:flex; gap:10px; align-items:center;"><span class="status-pill ${plan.status}">${statusLabel(plan.status)}</span>${plan.score != null ? `<span class="score-pill ${scoreTone(plan.score)}">${plan.score}/100</span>` : ""}</div>`
+        ? `<div style="margin-bottom:14px; display:flex; gap:10px; align-items:center;"><span class="status-pill ${plan.status}">${planStatusLabel(plan)}</span>${plan.score != null ? `<span class="score-pill ${scoreTone(plan.score)}">${plan.score}/100</span>` : ""}</div>`
         : ""
     }
     ${plan.teacher_feedback ? `<div class="feedback-box"><strong>Teacher feedback:</strong> ${escapeHtml(plan.teacher_feedback)}</div>` : ""}`;
@@ -632,7 +626,7 @@ function applyFilter() {
   const filtered = allPlans.filter(
     (p) =>
       (!area || learningArea(p) === area) &&
-      (!status || p.status === status) &&
+      (!status || planStatusKey(p) === status) &&
       (!q || (p.title || "").toLowerCase().includes(q) || (p.subject || "").toLowerCase().includes(q))
   );
   renderPlans(sortPlans(filtered, sortSelect.value));

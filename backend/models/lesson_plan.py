@@ -29,6 +29,11 @@ class LessonPlan(db.Model):
     status = db.Column(db.String(20), nullable=False, default="draft")  # draft | submitted | reviewed
     teacher_feedback = db.Column(db.Text)
     score = db.Column(db.Integer, nullable=True)  # 1-100, set by the teacher on review
+    # When its author last pressed Save lesson plan. The page also autosaves, so
+    # a row alone doesn't mean saved: NULL here is a draft, anything else shows
+    # as "Saved Lesson Plan" (user, 2026-12-12). Still status "draft" underneath,
+    # which is what keeps it editable.
+    user_saved_at = db.Column(db.DateTime)
     submitted_at = db.Column(db.DateTime)
     reviewed_at = db.Column(db.DateTime)
 
@@ -167,6 +172,7 @@ class LessonPlan(db.Model):
             "section_id": self.section_id,
             "section_name": self.section.name if self.section else None,
             "status": self.status,
+            "saved": self.user_saved_at is not None,
             "teacher_feedback": self.teacher_feedback,
             "score": self.score,
             "submitted_at": iso_utc(self.submitted_at),

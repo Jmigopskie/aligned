@@ -79,15 +79,15 @@ def list_activity():
 
 
 # Columns of the people list: how many of each kind of action.
-_SUMMARY_KINDS = ("sign-in", "plan", "submit", "review", "download")
+_SUMMARY_KINDS = ("sign-in", "create", "save", "submit", "review", "download")
 
 
 @admin_bp.get("/admin/activity/people")
 @admin_required
 def activity_people():
     """One row per account, most recently active first: when they were last
-    active and how many sign-ins, plan actions, submissions, reviews and
-    downloads they have. ?q= name or email, ?role=, ?page=."""
+    active and how many sign-ins, plans created, saves, submissions, reviews
+    and downloads they have. ?q= name or email, ?role=, ?page=."""
     query = User.query
     q = (request.args.get("q") or "").strip()[:100]
     if q:
@@ -417,7 +417,11 @@ def bulk_archive():
 def list_all_lesson_plans():
     status_filter = request.args.get("status")
     query = LessonPlan.query
-    if status_filter:
+    if status_filter in ("draft", "saved"):
+        # Both are status "draft"; pressing Save is what tells them apart.
+        query = query.filter(LessonPlan.status == "draft", LessonPlan.user_saved_at.isnot(None)
+                             if status_filter == "saved" else LessonPlan.user_saved_at.is_(None))
+    elif status_filter:
         query = query.filter_by(status=status_filter)
     plans = query.order_by(LessonPlan.updated_at.desc()).limit(500).all()
     return jsonify({"status": "ok", "lesson_plans": [p.to_dict() for p in plans]})

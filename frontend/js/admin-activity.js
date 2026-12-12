@@ -16,7 +16,7 @@ let person = null; // the row from the people list, when one is open
 let searchTimer = null;
 
 const ROLE_LABEL = { student: "Student", teacher: "Teacher", admin: "Admin" };
-const STATS = [["sign-in", "Sign-ins"], ["plan", "Lesson plans"], ["submit", "Submitted"],
+const STATS = [["sign-in", "Sign-ins"], ["create", "Plans created"], ["save", "Times saved"], ["submit", "Submitted"],
   ["review", "Reviewed / rated"], ["download", "Downloads"]];
 
 function showError(message) {
@@ -49,7 +49,7 @@ async function loadPeople() {
         <td data-label="Last active">${escapeHtml(ago(p.last_active))}</td>
         ${STATS.map(([kind, label]) => `<td class="num" data-label="${label}">${p.counts[kind] || "–"}</td>`).join("")}
         <td><button type="button" class="btn btn-secondary btn-sm" data-user="${p.user_id}">View activity</button></td>
-      </tr>`).join("") : '<tr class="table-empty-row"><td colspan="8">No one matches.</td></tr>';
+      </tr>`).join("") : '<tr class="table-empty-row"><td colspan="9">No one matches.</td></tr>';
     peopleBody._people = data.people;
     document.getElementById("people-pager-info").textContent =
       `${data.total} ${data.total === 1 ? "person" : "people"} · page ${data.page} of ${data.pages}`;

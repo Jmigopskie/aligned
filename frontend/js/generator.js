@@ -2410,15 +2410,20 @@ function worthSaving() {
 // when a save's turn comes, so it always carries the latest revision.
 let saveQueue = Promise.resolve();
 
-function persistPlan() {
-  const run = saveQueue.then(persistPlanNow);
+// userSaved: the Save button (or another choice to save), not an autosave. It
+// is what turns the plan's status from Draft to Saved Lesson Plan.
+function persistPlan({ userSaved = false } = {}) {
+  const run = saveQueue.then(() => persistPlanNow(userSaved));
   saveQueue = run.catch(() => {});
   return run;
 }
 
-async function persistPlanNow() {
+let planSaved = false;
+
+async function persistPlanNow(userSaved) {
   if (!fmt) return null;
   const payload = planPayload();
+  if (userSaved) payload.user_saved = true;
   let data;
   if (planId) {
     // Visibility is changed only through its own control (which saves it at
@@ -2433,6 +2438,7 @@ async function persistPlanNow() {
     planId = data.lesson_plan.id;
   }
   planRevision = data.lesson_plan.revision;
+  planSaved = !!data.lesson_plan.saved;
   // The local draft carries the revision too; without rewriting it here it
   // would still hold the one from before this save, and coming back to the
   // page later would conflict with this very save.
@@ -2476,7 +2482,7 @@ async function runServerSave() {
     // otherwise the newer edit is still unsaved and saying otherwise would
     // lie about it.
     if (savedEverythingSince(seq)) {
-      saveStatus.textContent = `Draft saved ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`;
+      saveStatus.textContent = `${planSaved ? "Changes" : "Draft"} saved ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`;
       enableExport();
     }
   } catch (err) {
@@ -2566,7 +2572,7 @@ document.getElementById("conflict-copy").addEventListener("click", async (e) => 
   planId = null;
   planRevision = null;
   try {
-    const plan = await persistPlan();
+    const plan = await persistPlan({ userSaved: true });
     serverSaveLocked = false;
     dirty = false;
     syncedWithServer = true;
@@ -2723,7 +2729,7 @@ document.getElementById("leave-save").addEventListener("click", async (e) => {
   clearTimeout(serverSaveTimer);
   setButtonLoading(btn, true, "Saving");
   try {
-    await persistPlan();
+    await persistPlan({ userSaved: true });
     dirty = false;
     leaveTo(leaveHref);
   } catch (err) {
@@ -3969,7 +3975,7 @@ async function savePlanAs(name) {
   setButtonLoading(saveBtn, true, "Saving");
   const seq = editSeq;
   try {
-    await persistPlan();
+    await persistPlan({ userSaved: true });
     // A refresh now reopens the saved plan instead of an empty run.
     if (planId) history.replaceState(null, "", `${location.pathname}?plan_id=${planId}`);
     const all = savedEverythingSince(seq);
@@ -4503,22 +4509,6 @@ async function init() {
   // a refresh.
   const params = new URLSearchParams(window.location.search);
   const requestedPlanId = params.get("plan_id");
-
-  // Students make lesson plans for a class, so they join one first (the server
-  // refuses too). A plan they already have still opens below.
-  if (user.role === "student" && user.enrolled === false && !requestedPlanId) {
-    loadingState.hidden = true;
-    flowEl.hidden = false;
-    flowEl.innerHTML = `
-      <div class="enroll-gate">
-        <img src="img/owl/alan-wave.png" alt="" />
-        <h1>Join your class first</h1>
-        <p>You can make lesson plans once you're in your teacher's class. Ask them for the class code, then join in My Classes.</p>
-        <a class="btn btn-primary" href="my-classes.html">Go to My Classes</a>
-      </div>`;
-    readyResolve({ user, kind: "blocked" });
-    return;
-  }
   if (requestedPlanId) {
     // A reopened plan came from the list, so that is where Back goes.
     const back = document.querySelector(".back-link");
@@ -4529,7 +4519,7 @@ async function init() {
       await loadFormat(data.lesson_plan.format_id);
       applyOpenedPlan(data.lesson_plan);
       showDocument();
-      showToast("Draft reopened.");
+      showToast(data.lesson_plan.saved ? "Lesson plan reopened." : "Draft reopened.");
       setOwlState("guide", "I brought back what you had so far. Carry on where you left off.");
     } catch (err) {
       loadingState.hidden = true;

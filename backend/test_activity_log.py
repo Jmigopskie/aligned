@@ -39,14 +39,20 @@ def main():
         plan_id = res.get_json()["lesson_plan"]["id"]
         for n in range(5):  # autosave: one entry, not five
             client.patch(f"/api/lesson-plans/{plan_id}", json={"title": f"Measuring tools {n}"})
-        client.get(f"/api/lesson-plans/{plan_id}")  # reading isn't logged
+        # Pressing Save is its own activity, and turns the plan from Draft to saved.
+        plan = client.get(f"/api/lesson-plans/{plan_id}").get_json()["lesson_plan"]  # reading isn't logged
+        assert plan["saved"] is False and plan["status"] == "draft", "autosaves alone stay a draft"
+        res = client.patch(f"/api/lesson-plans/{plan_id}", json={"title": "Measuring tools 4", "user_saved": True})
+        assert res.get_json()["lesson_plan"]["saved"] is True
+        res = client.patch(f"/api/lesson-plans/{plan_id}", json={"title": "Measuring tools 4"})
+        assert res.get_json()["lesson_plan"]["saved"] is True, "a later autosave keeps it saved"
         client.post("/api/logout")
 
         rows = ActivityLog.query.order_by(ActivityLog.id).all()
         got = [(r.user_id, r.action) for r in rows]
         # Autosave edits aren't activity worth showing: not logged at all.
-        assert got == [(None, "Failed login"), (tess.id, "Logged in"), (tess.id, "Saved a lesson plan"),
-                       (tess.id, "Logged out")], got
+        assert got == [(None, "Failed login"), (tess.id, "Logged in"), (tess.id, "Created a lesson plan"),
+                       (tess.id, "Saved a lesson plan"), (tess.id, "Logged out")], got
         assert "tess.log@example.test" in rows[0].detail and f"#{plan_id}" in rows[2].detail, rows[2].detail
         assert all(r.created_at for r in rows) and rows[1].ip
         assert "password" not in " ".join(r.detail or "" for r in rows).lower()
@@ -67,18 +73,38 @@ def main():
                    for e in client.get(f"/api/admin/activity?user_id={tess.id}").get_json()["entries"])
         # Her timeline: her failed sign-in too, and the plan by its title.
         timeline = client.get(f"/api/admin/activity?user_id={tess.id}").get_json()["entries"]
-        assert [e["action"] for e in timeline] == ["Logged out", "Saved a lesson plan", "Logged in", "Failed login"], timeline
+        assert [e["action"] for e in timeline] == ["Logged out", "Saved a lesson plan", "Created a lesson plan",
+                                                    "Logged in", "Failed login"], timeline
         assert '"Measuring tools 4"' in timeline[1]["detail"], timeline[1]["detail"]
         # People: one row each, with counts by kind.
         people = client.get("/api/admin/activity/people?q=tess").get_json()["people"]
-        assert len(people) == 1 and people[0]["counts"]["sign-in"] == 1 and people[0]["counts"]["plan"] == 1, people
+        counts = people[0]["counts"]
+        assert len(people) == 1 and (counts["sign-in"], counts["create"], counts["save"]) == (1, 1, 1), people
+        # Saved straight away, with no autosave before it: created, then saved.
+        with client.session_transaction() as s:
+            s["user_id"] = tess.id
+        client.post("/api/lesson-plans", json={"format_id": fmt.id, "title": "Quick", "user_saved": True})
+        last = [r.action for r in ActivityLog.query.order_by(ActivityLog.id.desc()).limit(2)]
+        assert last == ["Saved a lesson plan", "Created a lesson plan"], last
+        with client.session_transaction() as s:
+            s["user_id"] = admin.id
+        # The admin's status filter tells the two apart.
+        client_plans = lambda st: [p["title"] for p in client.get(f"/api/admin/lesson-plans?status={st}").get_json()["lesson_plans"]]  # noqa: E731
+        assert sorted(client_plans("saved")) == ["Measuring tools 4", "Quick"] and client_plans("draft") == []
+        # An entry from before, when creating was logged as saving, is renamed; real saves aren't.
+        from app import _relabel_first_autosaves
+        db.session.add(ActivityLog(user_id=tess.id, action="Saved a lesson plan", detail="Lesson plan #9: Old, one"))
+        db.session.commit()
+        _relabel_first_autosaves()
+        assert ActivityLog.query.filter_by(action="Saved a lesson plan").count() == 2
+        assert ActivityLog.query.filter_by(detail="Lesson plan #9: Old, one").one().action == "Created a lesson plan"
         assert people[0]["last_active"]
         print("  people summary, relevant-only timeline, plan titles OK")
         first = data["entries"][0]
         assert {"user_name", "user_email", "role", "action", "detail", "ip", "created_at"} <= set(first), first
         mine = client.get(f"/api/admin/activity?user_id={tess.id}").get_json()["entries"]
         assert mine and all(e["user_email"] == "tess.log@example.test" for e in mine if e["user_id"])
-        assert mine[0]["action"] == "Logged out", "newest first"
+        assert [e["id"] for e in mine] == sorted((e["id"] for e in mine), reverse=True), "newest first"
         found = client.get("/api/admin/activity?q=failed").get_json()["entries"]
         assert [e["action"] for e in found] == ["Failed login"], found
         print("  admin-only list, filters, newest first OK")

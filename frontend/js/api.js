@@ -905,7 +905,7 @@ function loadTourIfDue(user) {
     return;
   }
   const script = document.createElement("script");
-  script.src = "js/owl-tour.js?v=2026-11-28t";
+  script.src = "js/owl-tour.js?v=2026-12-12a";
   script.onload = () => OwlTour.run(user);
   document.body.appendChild(script);
 }
@@ -1404,6 +1404,17 @@ const OwlGuide = {
 // A student's points, shown on My Classes and the dashboard: the balance and
 // what it buys. Teachers and admins have no balance (they are never charged).
 const POINTS_PER_PLAN = 30;
+
+// Where a plan stands, for its pill and the status filters. "draft" on the
+// server covers both a plan only autosaved and one its author saved.
+function planStatusKey(p) {
+  if (p.status && p.status !== "draft") return p.status;
+  return p.saved ? "saved" : "draft";
+}
+
+function planStatusLabel(p) {
+  return { submitted: "Pending review", reviewed: "Reviewed", saved: "Saved Lesson Plan", draft: "Draft" }[planStatusKey(p)];
+}
 function pointsBalanceHtml(points) {
   const n = Number(points) || 0;
   const plans = Math.floor(n / POINTS_PER_PLAN);

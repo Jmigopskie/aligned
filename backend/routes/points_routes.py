@@ -12,7 +12,7 @@ from datetime import datetime
 from models.points import BUILD_COST, POINTS_STARTED_UTC, REGENERATE_COST, Build, PointEvent
 from models.section import Section, SectionMembership
 from models.user import User
-from routes.auth_routes import current_user, enrollment_required, login_required
+from routes.auth_routes import current_user, login_required
 
 points_bp = Blueprint("points", __name__)
 
@@ -145,7 +145,6 @@ def build_status():
 
 @points_bp.post("/builds")
 @login_required
-@enrollment_required
 def start_build():
     """Before Alan writes a plan. A student pays BUILD_COST the first time
     for a plan; the same run, a plan already paid for and a plan from before

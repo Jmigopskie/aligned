@@ -7,12 +7,6 @@ function fmtDate(iso) {
   return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
-function statusLabel(status) {
-  if (status === "submitted") return "Pending review";
-  if (status === "reviewed") return "Reviewed";
-  return "Draft";
-}
-
 async function loadStats() {
   const data = await Api.adminStats();
   const s = data.stats;
@@ -63,7 +57,7 @@ async function loadPlans() {
           <strong>${escapeHtml(p.title)}</strong>
           <span>${escapeHtml(p.author_name || "\u2013")} &middot; ${fmtDate(p.updated_at)}</span>
         </div>
-        <span class="status-pill ${p.status}">${statusLabel(p.status)}</span>
+        <span class="status-pill ${planStatusKey(p)}">${planStatusLabel(p)}</span>
       </div>`
     )
     .join("");
